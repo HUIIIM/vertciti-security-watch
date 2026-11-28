@@ -13,6 +13,7 @@ yet, so everything is listed under Unreleased, derived from `git log`.
 - `ivv/verdict` 提交状态（SOTA VER-3，#6、#22）：`.github/workflows/ivv-verdict.yml` 与 `scripts/ivv_verdict.py`。每次 PR 推送或评论变动时，读取 PR 评论并给当前 head 写 `ivv/verdict` 状态。success 必须同时满足：IVV 抬头含当前 head 的 sha 且 SOTA ≥ v1.3；判定行可机读（`判定: PASS`，中文释义可写在其后）；作者为 OWNER、MEMBER 或 COLLABORATOR。`FAIL` 记为 failure；`合`、自由格式、旧 head、旧版尺子、生人评论、整体 N/A 一律 pending。新推送后状态回到 pending。工作流与脚本恒取默认分支版本（`pull_request_target` / `issue_comment`），不检出、不执行 PR 代码。待 #22 的 ruleset 把它列为必需检查后才有拦截力 / machine-checkable IVV verdict status.
 
 ### Security
+- `github/codeql-action` 三个步骤（init / analyze / upload-sarif）一次性同步升到 v4.39.3（`33d7b85`，已按标签核验）；Dependabot 为它们新增 `codeql-action` 分组。新增 `tests/test_workflow_pins.py` 回归：所有 codeql-action 步骤须同一提交、所有 action 按 40 位 SHA 固定且带版本注释、Dependabot 分组存在；在 #29 分支上 2 例失败，在 main 上 1 例失败。逐步骤分开升级的 PR（#29、#31）会让同一 workflow 内 init 与 analyze 版本不一致，CodeQL 直接报错，单独永远无法转绿 / codeql-action steps bumped together; Dependabot now groups them.
 - 门禁 1 指纹语义过渡标注（中枢 2026-11-20 裁定）：打印 fp 哈希「行内容」、allowlist `fp:` 条目哈希「相对路径:行号:内容」，两面语义不同、不可互比、不可互抄——脚本头注与 `--help` 输出已显名标注；统一至「相对路径:行号:内容」并入批 2 与 ARCH-3 指纹重注册同批落码 / gate 1 fingerprint inputs are labelled as non-interchangeable pending unification in batch 2.
 - 门禁 1 批次 1（#6 评分卡 §3.1 F/L/K/I/J、§3.3、§3.4）/ gate 1 batch 1:
   - **退出码契约变更**：仅 WARN 级命中改为 exit 4（此前与 PASS 同为 0、不可区分）；0=PASS、1=FAIL、2=用法错误、3=NON-BINDING 不变；优先级 1 > 3 > 4 > 0；运行记录 `result: WARN` 对应 `exit_code: 4`。依赖"退出码 0 即放行"的流水线须同步处理 4（人工复核后放行）/ **exit-code contract change**: WARN-only runs now exit 4.
