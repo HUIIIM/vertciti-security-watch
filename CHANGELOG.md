@@ -10,6 +10,7 @@ yet, so everything is listed under Unreleased, derived from `git log`.
 ## [Unreleased]
 
 ### Security
+- 门禁 1 解码视图（#6 §3 E 编码绕过）：新增 `security-watch/decode_view.py`。此前 token 只要夹带零宽空格、零宽连接符、软连字符、BOM、bidi 控制符，或改写为全角、HTML 实体、百分号编码（含双重）、base64/base64url，或拆在两行，门禁就以 exit 0 通过（2026-11-28 实测 9 种变体全部通过）。现在为每个文本文件建两份同行数的镜像：`norm/` 放规范化与 base64 解码后的内容，`join/` 放跨行拼接；在镜像上重跑 FAIL 级规则 1–4，命中映射回原文行号与内容，记为 `rule<N>-decoded`，allowlist、脱敏与运行记录照常适用。原文已命中的行不重复报。**行为变更**：门禁 1 现在必须有 python3，缺失即 fail-closed。耗时约翻倍（3000 文件 × 40 行：5.0 s → 11.0 s）/ gate 1 decodes before matching: zero-width, fullwidth, entities, percent, base64 and line splits no longer hide a hit.
 - 门禁 1 指纹语义过渡标注（中枢 2026-11-20 裁定）：打印 fp 哈希「行内容」、allowlist `fp:` 条目哈希「相对路径:行号:内容」，两面语义不同、不可互比、不可互抄——脚本头注与 `--help` 输出已显名标注；统一至「相对路径:行号:内容」并入批 2 与 ARCH-3 指纹重注册同批落码 / gate 1 fingerprint inputs are labelled as non-interchangeable pending unification in batch 2.
 - 门禁 1 批次 1（#6 评分卡 §3.1 F/L/K/I/J、§3.3、§3.4）/ gate 1 batch 1:
   - **退出码契约变更**：仅 WARN 级命中改为 exit 4（此前与 PASS 同为 0、不可区分）；0=PASS、1=FAIL、2=用法错误、3=NON-BINDING 不变；优先级 1 > 3 > 4 > 0；运行记录 `result: WARN` 对应 `exit_code: 4`。依赖"退出码 0 即放行"的流水线须同步处理 4（人工复核后放行）/ **exit-code contract change**: WARN-only runs now exit 4.
