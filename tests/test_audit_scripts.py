@@ -103,6 +103,7 @@ def _run_gate(
     script = gate_dir / "data-room-gate.sh"
     shutil.copy(SW / "data-room-gate.sh", script)
     shutil.copy(SW / "gate-patterns-skeleton.txt", gate_dir / "gate-patterns-skeleton.txt")
+    shutil.copy(SW / "decode_view.py", gate_dir / "decode_view.py")  # gate 1 decoded view (#6 E)
     if skeleton_text is not None:
         (gate_dir / "gate-patterns-skeleton.txt").write_text(skeleton_text, encoding="utf-8")
     al = gate_dir / "gate-allowlist.txt"
@@ -383,6 +384,7 @@ def _run_gate_copy(
     gate_dir.mkdir(parents=True)
     shutil.copy(SW / "data-room-gate.sh", gate_dir / "data-room-gate.sh")
     shutil.copy(SW / "gate-patterns-skeleton.txt", gate_dir / "gate-patterns-skeleton.txt")
+    shutil.copy(SW / "decode_view.py", gate_dir / "decode_view.py")  # gate 1 decoded view (#6 E)
     if allowlist is not None:
         (gate_dir / "gate-allowlist.txt").write_text(allowlist, encoding="utf-8")
     data = base / "data-room"
@@ -1229,3 +1231,96 @@ def test_gate_rule4_documented_url_placeholder_fails_closed(tmp_path: Path) -> N
     data = _data(tmp_path, {"a.txt": line + "\n"})
     assert _run_gate(tmp_path, data).returncode == 1
     assert _run_gate(tmp_path, data, allowlist="a.txt:1:%s\n" % line).returncode == 0
+
+
+# ---- gate 1 decoded view: encoding / line-split bypass (#6 §3 E) ----
+
+_TOK = "ghp_" + "S" * 24
+_FW = {c: chr(ord(c) + 0xFEE0) for c in map(chr, range(0x21, 0x7F))}
+
+
+def _hidden_forms() -> dict[str, str]:
+    import base64
+    import urllib.parse
+    return {
+        "zero-width-space": _TOK[:4] + "​" + _TOK[4:],
+        "zero-width-joiner": _TOK[:6] + "‍" + _TOK[6:],
+        "soft-hyphen": _TOK[:5] + "­" + _TOK[5:],
+        "bom-inside": _TOK[:3] + "﻿" + _TOK[3:],
+        "bidi-control": _TOK[:4] + "‮" + _TOK[4:],
+        "fullwidth": "".join(_FW.get(c, c) for c in _TOK),
+        "html-entities": "".join("&#%d;" % ord(c) for c in _TOK[:4]) + _TOK[4:],
+        "percent-encoded": urllib.parse.quote(_TOK, safe="").replace("_", "%5F"),
+        "double-percent": urllib.parse.quote(urllib.parse.quote(_TOK, safe="").replace("_", "%5F"), safe=""),
+        "base64": base64.b64encode(("token=" + _TOK).encode()).decode(),
+        "base64url": base64.urlsafe_b64encode(("k:" + _TOK + "?>").encode()).decode().rstrip("="),
+        "line-split": _TOK[:10] + "\n" + _TOK[10:],
+    }
+
+
+@needs_bash
+@pytest.mark.parametrize("form", sorted(_hidden_forms()))
+def test_gate_decoded_view_catches_hidden_token(tmp_path: Path, form: str) -> None:
+    hidden = _hidden_forms()[form]
+    res = _run_gate(tmp_path, _data(tmp_path, {"a.txt": "ok\nvalue: " + hidden + "\nbye\n"}))
+    assert res.returncode == 1, (form, res.stdout)
+    assert "解码后可见" in res.stdout, (form, res.stdout)
+    assert "S" * 12 not in res.stdout and hidden not in res.stdout  # redacted, never echoed
+    hit_lines = [ln for ln in res.stdout.splitlines() if "a.txt:" in ln]
+    assert len(hit_lines) == 1 and "a.txt:2:" in hit_lines[0], (form, res.stdout)  # one hit, right line
+
+
+@needs_bash
+def test_gate_decoded_view_record_and_allowlist(tmp_path: Path) -> None:
+    line = "value: " + _hidden_forms()["zero-width-space"]
+    data = _data(tmp_path, {"a.txt": "ok\n" + line + "\n"})
+    res, rec = _record(tmp_path, data)
+    assert res.returncode == 1
+    assert {"rule": "rule4-decoded", "severity": "fail", "path": "a.txt", "line": 2} in rec["findings"]
+    # an exact entry for the ORIGINAL line clears the decoded hit like any other hit
+    ok = _run_gate(tmp_path, data, allowlist="a.txt:2:%s\n" % line)
+    assert ok.returncode == 0, ok.stdout
+
+
+@needs_bash
+def test_gate_decoded_view_does_not_double_report_plain_hits(tmp_path: Path) -> None:
+    res = _run_gate(tmp_path, _data(tmp_path, {"a.txt": "ok\nkey " + _TOK + "\nnext line\n"}))
+    assert res.returncode == 1 and "疑似密钥 token" in res.stdout
+    assert "解码后可见" not in res.stdout, res.stdout
+
+
+@needs_bash
+@pytest.mark.parametrize("hidden,label", [
+    ("1955​-11", "规则 1"),                       # zero-width inside the sealed-date form
+    ("１９５５年１１月", "规则 1"),                      # fullwidth digits
+    ("PLACEHOLDER­WORD", "规则 2"),               # soft hyphen inside a stop word
+    ("-----BEGIN RSA PRIVATE​ KEY-----", "私钥块"),
+])
+def test_gate_decoded_view_covers_rules_1_to_3(tmp_path: Path, hidden: str, label: str) -> None:
+    res = _run_gate(tmp_path, _data(tmp_path, {"a.txt": "x\n" + hidden + "\n"}))
+    assert res.returncode == 1 and "解码后可见" in res.stdout and label in res.stdout, res.stdout
+
+
+@needs_bash
+@pytest.mark.parametrize("text", [
+    "logo: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "see https://example.com/search?q=hello%20world&lang=en for docs",
+    "Tom &amp; Jerry &mdash; &#169; 2026",
+    "SGVsbG8gd29ybGQsIHRoaXMgaXMgYSBoYXJtbGVzcyBzZW50ZW5jZS4=",  # base64 of a harmless sentence
+    "ｈｅｌｌｏ　ｗｏｒｌｄ",                                       # fullwidth prose
+    "line one ends here\nline two starts here\n",
+])
+def test_gate_decoded_view_no_false_positive(tmp_path: Path, text: str) -> None:
+    res = _run_gate(tmp_path, _data(tmp_path, {"a.txt": CLEAN + text + "\n"}))
+    assert res.returncode == 0, (text, res.stdout)
+
+
+@needs_bash
+def test_gate_decoded_view_missing_decoder_fails_closed(tmp_path: Path) -> None:
+    data = _data(tmp_path, {"a.txt": CLEAN})
+    _run_gate(tmp_path, data)  # sets up the gate dir
+    (tmp_path / "gate" / "decode_view.py").unlink()
+    res = subprocess.run(["bash", str(tmp_path / "gate" / "data-room-gate.sh"), str(data)],
+                         capture_output=True, text=True, check=False,
+                         env={**os.environ, "GATE_ALLOW_SKELETON": "1"})
+    assert res.returncode == 1 and "解码视图不可用" in res.stdout
