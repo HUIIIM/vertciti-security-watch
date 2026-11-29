@@ -10,6 +10,10 @@ yet, so everything is listed under Unreleased, derived from `git log`.
 ## [Unreleased]
 
 ### Added
+- 门禁运行可观测性（SOTA OPS-2，#6 路线图第 3 项、#25）/ gate run observability:
+  - 门禁 2、3 支持 `GATE_JSON_OUT` 运行记录（`qa-gates/run_record.py`，schema `vertciti-qa-gate/1`），与门禁 1 同契约：每次运行（含中途退出）都写，写不出即 exit 1。核心字段 `gate`、`run_id`、`trace_id`、`started_at`/`finished_at`/`duration_ms`、`result`、`exit_code`、`script_sha256`；门禁 2 另记目标、钉住地址、实际连接地址、状态码与失败原因，门禁 3 另记逐路由量取数、违规选择器与尺寸、render error，不含页面文字 / gates 2 and 3 write run records.
+  - 三道门禁共用 `trace_id`：发布流水线设 `GATE_TRACE_ID` 时，同一次发布的三份记录可关联；未设时取本次 `run_id`。门禁 1 记录新增 `trace_id` 与 `gate` 字段 / shared trace_id across gates.
+  - `scripts/run-log.py`：只追加、带哈希链的运行日志（`append` / `verify`），行被改、删或调序都可检出；`slo` 子命令计算 SLO-1 判定率（≥ 99 %，30 天）与 SLO-2 新鲜度（每道门禁 26 h 内有运行）。违约、断链或无数据即打印 `[ALERT]` 并 exit 1。SLO 定义见 `docs/SLO.md` / hash-chained run log and SLO check.
 - `ivv/verdict` 提交状态（SOTA VER-3，#6、#22）：`.github/workflows/ivv-verdict.yml` 与 `scripts/ivv_verdict.py`。每次 PR 推送或评论变动时，读取 PR 评论并给当前 head 写 `ivv/verdict` 状态。success 必须同时满足：IVV 抬头含当前 head 的 sha 且 SOTA ≥ v1.3；判定行可机读（`判定: PASS`，中文释义可写在其后）；作者为 OWNER、MEMBER 或 COLLABORATOR。`FAIL` 记为 failure；`合`、自由格式、旧 head、旧版尺子、生人评论、整体 N/A 一律 pending。新推送后状态回到 pending。工作流与脚本恒取默认分支版本（`pull_request_target` / `issue_comment`），不检出、不执行 PR 代码。待 #22 的 ruleset 把它列为必需检查后才有拦截力。工作流设 `IVV_REQUIRE_DISTINCT_AUTHOR=1`（中枢 2026-11-29 裁定）：PR 作者本人的判定不计，须由他人出具 / machine-checkable IVV verdict status; the PR author's own verdict never counts.
 
 ### Security
