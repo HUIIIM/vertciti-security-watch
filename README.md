@@ -74,6 +74,8 @@ vertciti-security-watch/
 
 **运行记录与 SLO（OPS-2）**：三道门禁都支持 `GATE_JSON_OUT=<路径>`，结束时写 JSON 运行记录（含 `run_id`、`trace_id`；设 `GATE_TRACE_ID` 时同一次发布的三份记录可关联）。`scripts/run-log.py append` 把记录追加进只追加、带哈希链的日志，`run-log.py slo` 按 `docs/SLO.md` 计算判定率与新鲜度两条 SLO，违约即 `[ALERT]` 并 exit 1。`.github/workflows/monitor.yml` 每日用门禁 2 探测线上站点，记录进 `monitor/run-log` 分支的哈希链日志；门禁失败或 SLO 违约时开 `[monitor-alert]` issue，恢复后自动关闭。
 
+**独立评估判定（VER-3）**：`.github/workflows/ivv-verdict.yml` 给每个 PR 的当前 head 写 `ivv/verdict` 状态，规则见 `scripts/ivv_verdict.py`。判定评论须以 `### 独立评估 · SOTA v<版本> · <head sha>` 开头，含可机读的判定行 `判定: PASS`（或 `FAIL`，中文释义可写在其后），作者须为仓库 OWNER、MEMBER 或 COLLABORATOR，且不得是该 PR 的作者（`IVV_REQUIRE_DISTINCT_AUTHOR=1`，中枢 2026-11-29 裁定），SOTA 版本不低于 v1.3。推新提交后须对新 head 重新判定。
+
 每道门禁是独立脚本，以退出码向发布流水线报告结果；门禁 2 为 `qa-gates/homepage-200-check.sh`（此前只是文档里一条 `curl -sI … | head -1`，退出码恒为 0）。架构图见
 [docs/assets/architecture.png](docs/assets/architecture.png)。
 
