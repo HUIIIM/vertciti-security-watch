@@ -10,7 +10,7 @@ yet, so everything is listed under Unreleased, derived from `git log`.
 ## [Unreleased]
 
 ### Added
-- `ivv/verdict` 提交状态（SOTA VER-3，#6、#22）：`.github/workflows/ivv-verdict.yml` 与 `scripts/ivv_verdict.py`。每次 PR 推送或评论变动时，读取 PR 评论并给当前 head 写 `ivv/verdict` 状态。success 必须同时满足：IVV 抬头含当前 head 的 sha 且 SOTA ≥ v1.3；判定行可机读（`判定: PASS`，中文释义可写在其后）；作者为 OWNER、MEMBER 或 COLLABORATOR。`FAIL` 记为 failure；`合`、自由格式、旧 head、旧版尺子、生人评论、整体 N/A 一律 pending。新推送后状态回到 pending。工作流与脚本恒取默认分支版本（`pull_request_target` / `issue_comment`），不检出、不执行 PR 代码。待 #22 的 ruleset 把它列为必需检查后才有拦截力 / machine-checkable IVV verdict status.
+- `ivv/verdict` 提交状态（SOTA VER-3，#6、#22）：`.github/workflows/ivv-verdict.yml` 与 `scripts/ivv_verdict.py`。每次 PR 推送或评论变动时，读取 PR 评论并给当前 head 写 `ivv/verdict` 状态。success 必须同时满足：IVV 抬头含当前 head 的 sha 且 SOTA ≥ v1.3；判定行可机读（`判定: PASS`，中文释义可写在其后）；作者为 OWNER、MEMBER 或 COLLABORATOR。`FAIL` 记为 failure；`合`、自由格式、旧 head、旧版尺子、生人评论、整体 N/A 一律 pending。新推送后状态回到 pending。工作流与脚本恒取默认分支版本（`pull_request_target` / `issue_comment`），不检出、不执行 PR 代码。待 #22 的 ruleset 把它列为必需检查后才有拦截力。工作流设 `IVV_REQUIRE_DISTINCT_AUTHOR=1`（中枢 2026-11-29 裁定）：PR 作者本人的判定不计，须由他人出具 / machine-checkable IVV verdict status; the PR author's own verdict never counts.
 
 ### Security
 - CI 并发取消只作用于 PR：此前 `cancel-in-progress: true` 也作用于 push 到 main，新合并会取消上一合并提交的 CI，main 上出现从未跑完检查的提交（`43deff6`、`365cc97`，#6 §3.8）/ CI on main is never cancelled.

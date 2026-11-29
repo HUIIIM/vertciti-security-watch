@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -134,3 +135,9 @@ def test_cli_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     res = subprocess.run([sys.executable, "-I", str(SCRIPT), HEAD, "author"], input=comments,
                          capture_output=True, text=True, check=False, env=env)
     assert "SOTA v1.3 < v1.4" in json.loads(res.stdout)["description"]
+
+
+def test_workflow_requires_a_distinct_verdict_author() -> None:
+    """Hub ruling 2026-11-29: the PR author's own verdict never counts in CI."""
+    wf = (ROOT / ".github" / "workflows" / "ivv-verdict.yml").read_text(encoding="utf-8")
+    assert re.search(r'^\s*IVV_REQUIRE_DISTINCT_AUTHOR:\s*"1"', wf, re.MULTILINE), wf
