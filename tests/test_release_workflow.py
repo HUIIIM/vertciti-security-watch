@@ -146,3 +146,20 @@ def test_gate_pack_doc_names_every_pending_reason_of_the_verdict_script() -> Non
     assert '"verdict cites SOTA v%d.%d < v%d.%d"' in script and "verdict cites SOTA" in doc
     for state in ("`success`", "`failure`", "`pending`"):
         assert state in doc
+
+
+def test_verdict_job_name_differs_from_the_status_it_posts() -> None:
+    """#6 F-2: a check run named ivv/verdict would satisfy the required check by itself.
+
+    The job always succeeds when the script runs, so a required `ivv/verdict` must be
+    met only by the commit status the script writes, never by the job's check run.
+    """
+    wf = (ROOT / ".github" / "workflows" / "ivv-verdict.yml").read_text(encoding="utf-8")
+    names = re.findall(r"^    name:\s*(.+)$", wf, re.MULTILINE)
+    assert names and "ivv/verdict" not in [n.strip().strip("'\"") for n in names], names
+    script = (ROOT / "scripts" / "ivv_verdict.py").read_text(encoding="utf-8")
+    assert 'result["context"] = "ivv/verdict"' in script
+    rs = json.loads(RULESET.read_text(encoding="utf-8"))
+    required = [c["context"] for r in rs["rules"] if r["type"] == "required_status_checks"
+                for c in r["parameters"]["required_status_checks"]]
+    assert "ivv/verdict" in required and "post-ivv-status" not in required

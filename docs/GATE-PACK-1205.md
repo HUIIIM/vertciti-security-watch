@@ -46,6 +46,10 @@
 
 存在多条合格判定时，以 `updated_at` 最新的一条为准。整体 `N/A` 不算过：N/A 只用于单个条款，若整体 N/A 也能过闸，任何 PR 都能借此绕过。
 
+**两个易混点（#6 评估席 F-2、F-3，2026-11-29）**：
+- 判定以 commit status `ivv/verdict` 为准。发出它的 job 原名也叫 `ivv/verdict`：脚本跑完 job 就是 success，于是同一 head 上会并存一个 success 的同名 check run 和一个 pending 的 status，ruleset 的必需检查可能被前者满足。本 PR 已把 job 改名为 `post-ivv-status`，并以测试钉住"job 名 ≠ status context"。ruleset 生效后，须用一个无判定的 PR 实测合并按钮确实被挡住，才算验收。
+- 判定只从 PR 的**普通评论**读取。写成 PR review 的判定既不会触发 workflow，也不会被读取。
+
 **现状（main `b88920c`，2026-11-29）**：#52（head `2c32b9c`）和 #53（head `5dadbc8`）的 `ivv/verdict` 均为 `pending — no IVV verdict for this head`，即上表第 1 条未满足：没有任何判定评论。两个 PR 的作者都是 HUIIIM，按第 6 条，只有 HUIIIM 以外的账号出具的判定才算数。
 
 ## VER-4：可复现发布物、SBOM、签名

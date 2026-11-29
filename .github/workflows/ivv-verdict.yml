@@ -24,7 +24,9 @@ permissions:
   contents: read
 jobs:
   verdict:
-    name: ivv/verdict
+    # Not "ivv/verdict": a check run with the status context's name would satisfy a
+    # required check of that name with the job's own success, whatever the verdict.
+    name: post-ivv-status
     if: ${{ github.event_name == 'pull_request_target' || github.event.issue.pull_request }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
