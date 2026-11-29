@@ -132,3 +132,17 @@ def test_ruleset_draft_requires_ivv_verdict_and_allows_no_bypass() -> None:
     assert checks == {"Tests (pytest) + lint (ruff)", "Shell scripts (shellcheck)",
                       "Python syntax check (py_compile)", "gitleaks", "ivv/verdict"}
     assert rules["required_status_checks"]["strict_required_status_checks_policy"] is True
+
+
+def test_gate_pack_doc_names_every_pending_reason_of_the_verdict_script() -> None:
+    """The ivv/verdict criteria in the gate-pack doc must track scripts/ivv_verdict.py."""
+    doc = (ROOT / "docs" / "GATE-PACK-1205.md").read_text(encoding="utf-8")
+    script = (ROOT / "scripts" / "ivv_verdict.py").read_text(encoding="utf-8")
+    for phrase in ("no IVV verdict for this head", "but no machine-readable verdict line",
+                   "is not from a trusted reviewer", "verdict author is the PR author"):
+        assert phrase in script, phrase
+        assert phrase in doc, phrase
+    assert '"verdict on %s, head is %s"' in script and "verdict on <sha>, head is <head>" in doc
+    assert '"verdict cites SOTA v%d.%d < v%d.%d"' in script and "verdict cites SOTA" in doc
+    for state in ("`success`", "`failure`", "`pending`"):
+        assert state in doc

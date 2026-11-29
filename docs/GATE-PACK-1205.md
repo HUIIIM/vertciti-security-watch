@@ -23,6 +23,31 @@
 - 至少需要一个 HUIIIM 以外、对本仓有 OWNER/MEMBER/COLLABORATOR 身份的判定账号。否则 `ivv/verdict` 永远停在 pending，所有 PR 都无法合并。
 - 需要批准数大于 0 时，把 `required_approving_review_count` 调高，同样需要第二身份。
 
+## `ivv/verdict` 判据（什么算过、什么算挂、什么是待定）
+
+`ivv/verdict` 是 `.github/workflows/ivv-verdict.yml` 给 PR 当前 head 写的提交状态，由 `scripts/ivv_verdict.py` 判定。状态只有三种，没有口头状态：
+
+| 状态 | 含义 | 是否可合（ruleset 导入后） |
+|---|---|---|
+| `success` | 当前 head 有一条**合格判定评论**，且其判定行为 `PASS` | 可合 |
+| `failure` | 最新一条合格判定评论的判定行为 `FAIL` | 不可合 |
+| `pending` | 没有合格判定评论，或最新一条合格判定为整体 `N/A` | 不可合 |
+
+**合格判定评论**须**同时**满足以下 6 条，缺一条即不算判定。状态描述会写明落在哪一条：
+
+| # | 条件 | 不满足时 `pending` 描述里的字样 |
+|---|---|---|
+| 1 | 首个非空行为抬头 `### 独立评估 · SOTA v<主>.<次> · <sha>`（分隔符可用 `·` 或 `\|`；"独立评估"可写作 "Independent assessment"） | 不计入；无其他判定时为 `no IVV verdict for this head` |
+| 2 | 有可机读的判定行 `判定: PASS`、`判定: FAIL` 或 `判定: N/A`（也可写 `Verdict:`；全角、半角冒号都可以；可加粗；其后可附中文释义）。单写"合""不合"不算 | `IVV header on <sha> but no machine-readable verdict line` |
+| 3 | 抬头里的 `<sha>`（7–40 位十六进制）是 PR **当前 head** 的前缀；推新提交后旧判定作废 | `verdict on <sha>, head is <head>` |
+| 4 | SOTA 版本不低于 v1.3（`IVV_MIN_SOTA`） | `verdict cites SOTA v<x.y> < v1.3` |
+| 5 | 评论者在本仓的身份为 OWNER、MEMBER 或 COLLABORATOR；公开仓库中陌生人的 PASS 不算 | `verdict by <login> (<association>) is not from a trusted reviewer` |
+| 6 | 评论者**不是 PR 作者**（`IVV_REQUIRE_DISTINCT_AUTHOR=1`，中枢 2026-11-29 裁定） | `verdict author is the PR author` |
+
+存在多条合格判定时，以 `updated_at` 最新的一条为准。整体 `N/A` 不算过：N/A 只用于单个条款，若整体 N/A 也能过闸，任何 PR 都能借此绕过。
+
+**现状（main `b88920c`，2026-11-29）**：#52（head `2c32b9c`）和 #53（head `5dadbc8`）的 `ivv/verdict` 均为 `pending — no IVV verdict for this head`，即上表第 1 条未满足：没有任何判定评论。两个 PR 的作者都是 HUIIIM，按第 6 条，只有 HUIIIM 以外的账号出具的判定才算数。
+
 ## VER-4：可复现发布物、SBOM、签名
 
 备件为 `.github/workflows/release.yml`，只在推送 `vX.Y.Z` tag 时运行：
