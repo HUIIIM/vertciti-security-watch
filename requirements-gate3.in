@@ -3,4 +3,4 @@
 # Regenerate requirements-gate3.txt with:
 #   pip-compile --generate-hashes --allow-unsafe requirements-gate3.in
 -r requirements-dev.in
-playwright==1.64.1
+playwright==1.65.2
