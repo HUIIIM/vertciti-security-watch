@@ -53,7 +53,7 @@
 #     GATE_ALLOW_SKELETON=1 的本地/测试运行：无命中 0、仅 WARN 为 4。
 #   - 规则 4 补 OpenAI sk-proj-、GitLab glpat-、npm_、JWT、aws_secret_access_key 赋值、
 #     Stripe/Restricted *_test_、Twilio SK、SendGrid SG.、Slack webhook URL、
-#     数据库连接串内联口令（postgres/mysql/mongodb/redis/amqp://用户:口令@）；
+#     数据库连接串内联口令（postgres/mysql/mongodb/redis/amqp://用户:口令@；2026-11-28 起扩展为任意 scheme://用户:口令@）；
 #   - 命中输出掩码不得保留任何凭据字符：URL/连接串 userinfo 口令一律整段掩码，
 #     真实邮箱仍保留首字符（此前 postgres://u:Zebra9@h 输出 Z****@h，泄露口令首字符）；
 #   - grep 输出改用 -Z（路径后接 NUL）解析，路径与行号不再因行内容形如 ref:2:… 或路径含 :数字: 而错位；
@@ -458,6 +458,46 @@ elif [ "$GRC" -eq 0 ]; then
     record_hits rule6 warn
     print_hits email
   fi
+fi
+
+# 7. 解码视图（#6 §3 E 编码绕过）：零宽字符、全角、HTML 实体、百分号编码、base64、拆行
+#    都能让 token 躲过上面的原文 grep。decode_view.py 为每个文本文件建一份同路径、同行数的
+#    镜像：norm/ 第 i 行只放原文第 i 行解码后新增的内容（规范化行、base64 解码），join/ 第 i 行
+#    为第 i 行与第 i+1 行跨行拼接；在原文与两份镜像上重跑 FAIL 级规则 1-4，新增命中映射回原文
+#    行号与原文内容，因此 allowlist、脱敏输出、运行记录照常适用。原文已命中的行不重复报；
+#    拼接命中仅在第 i、i+1 行都无原文/规范化命中时才报。缺 python3 即 fail-closed。
+DECODED="$WORK_TMP/decoded"; mkdir -p "$DECODED"
+DECODER="$SCRIPT_DIR/decode_view.py"
+if ! command -v python3 >/dev/null 2>&1 || [ ! -f "$DECODER" ] \
+   || ! python3 -I "$DECODER" build "$DIR" "$WORK_TMP/files" "$DECODED"; then
+  say_fail "解码视图不可用（需要 python3 与 $DECODER）—— fail-closed 停发"
+  printf 'decoded\terror\t\t\n' >> "$FINDINGS"
+else
+  # decoded_rule <规则名> <中文名> <模式> [grep 额外选项...]
+  decoded_rule() {
+    local name="$1" label="$2" pat="$3" g sub rc_all=1; shift 3
+    for sub in plain norm join; do
+      if [ "$sub" = plain ]; then g="$DIR"; else g="$DECODED/$sub"; fi
+      grep -Z -rIn "$@" -E -- "$pat" "$g" > "$WORK_TMP/dec.$sub"
+      GRC=$?
+      if [ "$GRC" -ge 2 ]; then scan_error "$label（解码视图）" "$GRC"; return; fi
+      if [ "$sub" != plain ] && [ "$GRC" -eq 0 ]; then rc_all=0; fi
+    done
+    [ "$rc_all" -eq 1 ] && return
+    if ! python3 -I "$DECODER" filter "$DIR" "$DECODED" "$WORK_TMP/dec.plain" "$WORK_TMP/dec.norm" "$WORK_TMP/dec.join" > "$RAW"; then
+      scan_error "$label（解码视图）" 2; return
+    fi
+    [ -s "$RAW" ] || return
+    if [ "$name" = rule3 ]; then cp "$RAW" "$KEPT"; else apply_allowlist; fi
+    [ -s "$KEPT" ] || return
+    say_fail "命中经编码/拆行隐藏的$label（解码后可见）："
+    record_hits "$name-decoded" fail
+    print_hits redact
+  }
+  decoded_rule rule1 "规则 1（封存日期类）内容" "$PAT1" -i
+  decoded_rule rule2 "规则 2（停发字样）" "$PAT2"
+  decoded_rule rule3 "私钥块" "$PAT3"
+  decoded_rule rule4 "疑似密钥 token" "$PAT4"
 fi
 
 echo "---- 扫描文件数：$FILE_COUNT ----"
