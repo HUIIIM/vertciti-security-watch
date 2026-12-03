@@ -1,0 +1,72 @@
+# Release (SOTA VER-4; 12-05 gate package, hub ruling 2026-11-29).
+#
+# Runs only when a maintainer pushes a tag vX.Y.Z. It refuses to publish unless the
+# tag matches GATE_VERSION in security-watch/data-room-gate.sh, then builds a
+# reproducible source archive of exactly the tagged tree (git archive + gzip -n:
+# the same tag always gives the same bytes), writes its SHA-256, generates an SPDX
+# SBOM, signs the archive with a GitHub build-provenance attestation (Sigstore,
+# keyless; verify with `gh attestation verify`), and attaches all three to a GitHub
+# release. No pull_request trigger, no untrusted input: the tag name reaches the
+# script only through env and is checked against a strict pattern first.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    name: Build, attest and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write       # create the GitHub release and upload its assets
+      id-token: write       # Sigstore keyless signing for the attestation
+      attestations: write   # store the build-provenance attestation
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the reproducible source archive
+        id: build
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "[FAIL] tag $TAG is not vX.Y.Z" >&2; exit 1; }
+          version="$(sed -n 's/^GATE_VERSION="\([^"]*\)"$/\1/p' security-watch/data-room-gate.sh)"
+          [ "v$version" = "$TAG" ] || { echo "[FAIL] tag $TAG does not match GATE_VERSION $version" >&2; exit 1; }
+          name="vertciti-security-watch-$TAG"
+          out="${RUNNER_TEMP:?}/dist"
+          mkdir -p "$out"
+          git archive --format=tar --prefix="$name/" "$TAG" | gzip -n -9 > "$out/$name.tar.gz"
+          (cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          {
+            echo "archive=$out/$name.tar.gz"
+            echo "dist=$out"
+            echo "name=$name"
+          } >> "$GITHUB_OUTPUT"
+      - name: Generate the SBOM (SPDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: ${{ steps.build.outputs.dist }}/${{ steps.build.outputs.name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest build provenance (signature)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.build.outputs.archive }}
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIST: ${{ steps.build.outputs.dist }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --verify-tag --title "$TAG" \
+            --notes "Source archive, SHA-256, SPDX SBOM. Verify: gh attestation verify <archive> --repo $GITHUB_REPOSITORY" \
+            "$DIST"/*

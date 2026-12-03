@@ -10,6 +10,7 @@ yet, so everything is listed under Unreleased, derived from `git log`.
 ## [Unreleased]
 
 ### Added
+- 12-05 闸包备件（VER-3 / VER-4，中枢 2026-11-29 裁定前移）：`.github/workflows/release.yml` 仅在推 `vX.Y.Z` tag 时运行，校验 tag 与 `GATE_VERSION` 一致后构建可复现源码包（`git archive` + `gzip -n`，同一 tag 字节恒同）、SHA-256、SPDX SBOM，并以 GitHub 构建来源证明（Sigstore 无密钥）签名后建 release；`docs/governance/ruleset-main.json` 为 VER-3 ruleset 草案（必需检查加 `ivv/verdict`、无绕过、strict）；说明见 `docs/GATE-PACK-1205.md`。合入不改设置、不发布。`ivv-verdict.yml` 的 job 由 `ivv/verdict` 改名为 `post-ivv-status`（#6 F-2：同名 check run 恒为 success，会顶替 pending 的判定状态满足必需检查）。新增 `tests/test_release_workflow.py`：tag 校验、版本一致、两次构建字节相同、ruleset 草案形状 / 12-05 gate-pack materials: release workflow and VER-3 ruleset draft.
 - 定时监控 `.github/workflows/monitor.yml`（OPS-2 告警）：每日以门禁 2 探测 vertciti.com，运行记录追加进 `monitor/run-log` 分支的哈希链日志，按 `docs/SLO.md` 检查 SLO。门禁失败或 SLO 违约时开或更新一个 `[monitor-alert]` issue，恢复后自动关闭。最小权限：探测 job 只读；只有记录 job 能推送 run-log 分支、写 issue / scheduled monitor with alerting.
 - 门禁运行可观测性（SOTA OPS-2，#6 路线图第 3 项、#25）/ gate run observability:
   - 门禁 2、3 支持 `GATE_JSON_OUT` 运行记录（`qa-gates/run_record.py`，schema `vertciti-qa-gate/1`），与门禁 1 同契约：每次运行（含中途退出）都写，写不出即 exit 1。核心字段 `gate`、`run_id`、`trace_id`、`started_at`/`finished_at`/`duration_ms`、`result`、`exit_code`、`script_sha256`；门禁 2 另记目标、钉住地址、实际连接地址、状态码与失败原因，门禁 3 另记逐路由量取数、违规选择器与尺寸、render error，不含页面文字 / gates 2 and 3 write run records.
