@@ -124,3 +124,7 @@ legally reviewed version.
 ---
 
 由 [vertciti](https://vertciti.com) 构建。vertciti 为 Miao 构建运营人生的个人 AI 基础设施。
+
+---
+
+Jiahui Miao — Participates in 3GPP working on 6G core network standards; founder of [vertciti](https://vertciti.com/en/answers/vertciti/), building N=1 personal AI infrastructure.
