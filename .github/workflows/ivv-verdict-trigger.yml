@@ -1,0 +1,28 @@
+# Signal for the ivv/verdict status (SOTA VER-3; #6 comment 7923870981).
+#
+# GitHub blocks pull_request_target by default in public repositories since
+# 2026-12-02, so every PR-event run of ivv-verdict.yml ended in startup_failure
+# from 2026-12-03 on. This workflow runs on the ordinary pull_request event and
+# does nothing but exist: its completion fires `workflow_run` in ivv-verdict.yml,
+# which always runs from the default branch and decides the status there.
+#
+# Nothing this run produces is trusted. It has no permissions, checks out no
+# code, uploads no artifact, and the handler reads only fields GitHub itself sets
+# on the workflow_run event (head sha, head repository, head branch). A PR that
+# edits or deletes this file can at most stop the status from being posted,
+# which leaves the PR without a verdict; it cannot write one.
+name: IVV verdict trigger
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions: {}
+jobs:
+  signal:
+    name: ivv-verdict-signal
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Signal the default-branch ivv/verdict handler
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: echo "ivv/verdict will be decided for $HEAD_SHA by ivv-verdict.yml (workflow_run)"

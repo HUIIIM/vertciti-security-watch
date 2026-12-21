@@ -9,6 +9,9 @@ yet, so everything is listed under Unreleased, derived from `git log`.
 
 ## [Unreleased]
 
+### Fixed
+- `ivv/verdict` 在 PR 事件上恢复运行（#6 评论 7923870981）：GitHub 自 2026-12-02 起在公开仓库默认封锁 `pull_request_target`，12-03 起所有 PR 事件的 `ivv-verdict.yml` 运行都以 `startup_failure` 结束，PR 拿不到任何判定状态。现改为 `ivv-verdict-trigger.yml`（普通 `pull_request`，无权限、不检出代码）完成后触发 `ivv-verdict.yml` 的 `workflow_run`。后者只用默认分支的工作流与脚本，只读 GitHub 自设的事件字段（head sha、head 仓库与分支），且只接受当前 head 等于触发 sha 的 PR，因此 PR 仍无法改写自己的判定。job 改名 `post-ivv-status`，与所写状态 `ivv/verdict` 区分（F-2）。新增 `tests/test_ivv_workflow.py` / ivv/verdict runs again on PR events via pull_request + workflow_run.
+
 ### Added
 - 定时监控 `.github/workflows/monitor.yml`（OPS-2 告警）：每日以门禁 2 探测 vertciti.com，运行记录追加进 `monitor/run-log` 分支的哈希链日志，按 `docs/SLO.md` 检查 SLO。门禁失败或 SLO 违约时开或更新一个 `[monitor-alert]` issue，恢复后自动关闭。最小权限：探测 job 只读；只有记录 job 能推送 run-log 分支、写 issue / scheduled monitor with alerting.
 - 门禁运行可观测性（SOTA OPS-2，#6 路线图第 3 项、#25）/ gate run observability:
