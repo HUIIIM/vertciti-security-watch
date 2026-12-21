@@ -10,22 +10,31 @@
 # Independence: IVV_REQUIRE_DISTINCT_AUTHOR=1 (hub ruling 2026-11-29): a verdict
 # by the PR's own author never counts, so whoever opens a PR cannot certify it.
 #
-# Hardening: pull_request_target and issue_comment always run this file and the
-# script from the default branch, never from the PR, so a PR cannot edit either to
-# certify itself. The PR's code is never checked out or executed. Comment text is
-# only matched by the script, never interpolated into a shell.
+# Triggers (#6 comment 7923870981): GitHub blocks pull_request_target by default
+# in public repositories since 2026-12-02, so PR events now arrive through
+# `workflow_run` after ivv-verdict-trigger.yml (plain pull_request) completes.
+# Comment changes still arrive through issue_comment.
+#
+# Hardening: workflow_run and issue_comment always run this file and the script
+# from the default branch, never from the PR, so a PR cannot edit either to
+# certify itself. The PR's code is never checked out or executed. Nothing from
+# the trigger run is trusted: the PR is found from GitHub-set event fields and
+# accepted only if its current head equals the triggering head sha. Comment text
+# is only matched by the script, never interpolated into a shell.
 name: IVV verdict
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: ["IVV verdict trigger"]
+    types: [completed]
   issue_comment:
     types: [created, edited, deleted]
 permissions:
   contents: read
 jobs:
   verdict:
-    name: ivv/verdict
-    if: ${{ github.event_name == 'pull_request_target' || github.event.issue.pull_request }}
+    # The job name must differ from the status context it posts (F-2, #6).
+    name: post-ivv-status
+    if: ${{ github.event_name == 'workflow_run' || github.event.issue.pull_request }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -34,7 +43,7 @@ jobs:
       issues: read
       statuses: write
     concurrency:
-      group: ivv-verdict-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: ivv-verdict-${{ github.event.workflow_run.head_sha || github.event.issue.number }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,14 +54,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          EVENT: ${{ github.event_name }}
+          ISSUE_PR: ${{ github.event.issue.number }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           IVV_REQUIRE_DISTINCT_AUTHOR: "1"   # hub ruling 2026-11-29 (VER-3 identity)
         run: |
           set -euo pipefail
+          if [ "$EVENT" = "workflow_run" ]; then
+            owner="${RUN_HEAD_REPO%%/*}"
+            PR="$(gh api -X GET "repos/$REPO/pulls" -f state=open -f head="$owner:$RUN_HEAD_BRANCH" \
+                  | jq -r --arg sha "$RUN_HEAD_SHA" '[.[] | select(.head.sha == $sha)][0].number // empty')"
+            if [ -z "$PR" ]; then
+              echo "no open PR whose head is $RUN_HEAD_SHA; nothing to post"
+              exit 0
+            fi
+          else
+            PR="$ISSUE_PR"
+          fi
           pr_json="$(gh api "repos/$REPO/pulls/$PR")"
           head="$(jq -r .head.sha <<<"$pr_json")"
           author="$(jq -r .user.login <<<"$pr_json")"
+          if [ "$EVENT" = "workflow_run" ] && [ "$head" != "$RUN_HEAD_SHA" ]; then
+            echo "PR #$PR moved to $head after $RUN_HEAD_SHA; its own trigger run will post"
+            exit 0
+          fi
           gh api --paginate "repos/$REPO/issues/$PR/comments" | jq -s 'add // []' > "$RUNNER_TEMP/comments.json"
           python3 -I scripts/ivv_verdict.py "$head" "$author" < "$RUNNER_TEMP/comments.json" > "$RUNNER_TEMP/status.json"
           cat "$RUNNER_TEMP/status.json"
           gh api -X POST "repos/$REPO/statuses/$head" --input "$RUNNER_TEMP/status.json" --jq '"posted \(.context)=\(.state)"'
+          echo "for PR #$PR at $head"
