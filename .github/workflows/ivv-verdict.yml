@@ -42,9 +42,17 @@ jobs:
       pull-requests: read
       issues: read
       statuses: write
+    # One global group, every run queued and none cancelled (#55 evaluation
+    # 7927230883, #56 evaluation 7930229648). Runs for the same PR must not
+    # overlap, or an older run's POST could land after a newer one and overwrite
+    # its verdict. `queue: max` keeps every pending run (up to 100) instead of the
+    # default `single`, which would let an event on any other PR cancel this PR's
+    # pending run and leave a stale or missing status. Runs execute in start
+    # order and each re-reads the PR's head and comments, so the last one wins.
     concurrency:
-      group: ivv-verdict-${{ github.event.workflow_run.head_sha || github.event.issue.number }}
-      cancel-in-progress: true
+      group: ivv-verdict
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
