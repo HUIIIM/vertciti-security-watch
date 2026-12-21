@@ -10,7 +10,7 @@ yet, so everything is listed under Unreleased, derived from `git log`.
 ## [Unreleased]
 
 ### Fixed
-- `ivv/verdict` 的两类运行（`workflow_run`、`issue_comment`）改为共用一个全局并发组 `ivv-verdict`，`cancel-in-progress: false`（#55 独立评估 7927230883 非阻断观察 1）：此前两类运行按 head sha 与 issue 号分组，可能重叠，较旧运行的 POST 有可能晚到，覆盖较新的判定。README 的 VER-3 段补记 #53 残余（PR 自带 workflow 可冒用 `ivv/verdict`，观察 3）/ ivv/verdict runs share one queued concurrency group; README notes the #53 residual.
+- `ivv/verdict` 的两类运行（`workflow_run`、`issue_comment`）改为共用一个全局并发组 `ivv-verdict`，`cancel-in-progress: false`、`queue: max`（#55 独立评估 7927230883 非阻断观察 1；#56 独立评估 7930229648）：此前两类运行按 head sha 与 issue 号分组，可能重叠，较旧运行的 POST 有可能晚到，覆盖较新的判定。`queue: max` 让所有待运行按序排队，不被替换；默认的 `queue: single` 会让任一 PR 的事件取消其他 PR 的待运行判定。README 的 VER-3 段补记 #53 残余（PR 自带 workflow 可冒用 `ivv/verdict`，观察 3）/ ivv/verdict runs share one queued concurrency group; README notes the #53 residual.
 - `ivv/verdict` 在 PR 事件上恢复运行（#6 评论 7923870981）：GitHub 自 2026-12-02 起在公开仓库默认封锁 `pull_request_target`，12-03 起所有 PR 事件的 `ivv-verdict.yml` 运行都以 `startup_failure` 结束，PR 拿不到任何判定状态。现改为 `ivv-verdict-trigger.yml`（普通 `pull_request`，无权限、不检出代码）完成后触发 `ivv-verdict.yml` 的 `workflow_run`。后者只用默认分支的工作流与脚本，只读 GitHub 自设的事件字段（head sha、head 仓库与分支），且只接受当前 head 等于触发 sha 的 PR，因此 PR 仍无法改写自己的判定。job 改名 `post-ivv-status`，与所写状态 `ivv/verdict` 区分（F-2）。新增 `tests/test_ivv_workflow.py` / ivv/verdict runs again on PR events via pull_request + workflow_run.
 
 ### Added

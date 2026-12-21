@@ -92,12 +92,24 @@ def test_handler_keeps_least_privilege_and_distinct_author() -> None:
     assert re.search(r'^\s*IVV_REQUIRE_DISTINCT_AUTHOR:\s*"1"', HANDLER, re.MULTILINE)
 
 
-def test_all_verdict_runs_share_one_queued_concurrency_group() -> None:
-    """#55 evaluation 7927230883: runs for one PR must never overlap."""
-    m = re.search(r"^\s+concurrency:\s*\n\s+group:\s*(\S+)\s*\n\s+cancel-in-progress:\s*(\S+)", HANDLER, re.MULTILINE)
+def _concurrency() -> dict[str, str]:
+    """The handler job's `concurrency:` block as key -> value."""
+    m = re.search(r"^(\s+)concurrency:\s*\n((?:\1\s+\S.*\n)+)", HANDLER, re.MULTILINE)
     assert m, HANDLER
-    assert m.group(1) == "ivv-verdict"          # constant: no per-PR or per-sha split
-    assert m.group(2) == "false"
+    return dict(re.findall(r"^\s+([\w-]+):\s*(\S+)", m.group(2), re.MULTILINE))
+
+
+def test_verdict_runs_never_overlap_and_are_never_dropped() -> None:
+    """#55 evaluation 7927230883 and #56 evaluation 7930229648.
+
+    Runs for one PR must not overlap (older POST overwriting a newer verdict),
+    and no run may be cancelled or replaced: with the default `queue: single`
+    an event on any PR in the group would drop another PR's pending run.
+    """
+    c = _concurrency()
+    assert "${{" not in c["group"]               # one group: workflow_run and issue_comment runs serialise
+    assert c["cancel-in-progress"] == "false"
+    assert c.get("queue") == "max", c            # pending runs are queued, not replaced
 
 
 def test_readme_records_the_53_residual() -> None:
