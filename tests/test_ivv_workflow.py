@@ -90,3 +90,16 @@ def test_handler_keeps_least_privilege_and_distinct_author() -> None:
     assert re.search(r"^permissions:\s*\n\s+contents:\s*read\s*$", HANDLER, re.MULTILINE)
     assert re.search(r"^\s+statuses:\s*write\s*$", HANDLER, re.MULTILINE)
     assert re.search(r'^\s*IVV_REQUIRE_DISTINCT_AUTHOR:\s*"1"', HANDLER, re.MULTILINE)
+
+
+def test_all_verdict_runs_share_one_queued_concurrency_group() -> None:
+    """#55 evaluation 7927230883: runs for one PR must never overlap."""
+    m = re.search(r"^\s+concurrency:\s*\n\s+group:\s*(\S+)\s*\n\s+cancel-in-progress:\s*(\S+)", HANDLER, re.MULTILINE)
+    assert m, HANDLER
+    assert m.group(1) == "ivv-verdict"          # constant: no per-PR or per-sha split
+    assert m.group(2) == "false"
+
+
+def test_readme_records_the_53_residual() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "7468992312" in readme and "#53" in readme

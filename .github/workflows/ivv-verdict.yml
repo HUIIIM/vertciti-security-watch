@@ -42,9 +42,14 @@ jobs:
       pull-requests: read
       issues: read
       statuses: write
+    # One global group, queued, never cancelled (#55 evaluation 7927230883): a
+    # workflow_run and an issue_comment run for the same PR must not overlap, or
+    # an older run's POST could land after a newer one and overwrite its verdict.
+    # Queued runs execute in start order, so the last one reads the latest
+    # comments and head; GitHub keeps only the newest pending run per group.
     concurrency:
-      group: ivv-verdict-${{ github.event.workflow_run.head_sha || github.event.issue.number }}
-      cancel-in-progress: true
+      group: ivv-verdict
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
