@@ -47,8 +47,11 @@ jobs:
     # overlap, or an older run's POST could land after a newer one and overwrite
     # its verdict. `queue: max` keeps every pending run (up to 100) instead of the
     # default `single`, which would let an event on any other PR cancel this PR's
-    # pending run and leave a stale or missing status. Runs execute in start
-    # order and each re-reads the PR's head and comments, so the last one wins.
+    # pending run and leave a stale or missing status. Runs in the group execute
+    # one at a time, but GitHub does not guarantee the order in which pending
+    # runs start (#56 evaluation 7930364282). Correctness does not depend on it:
+    # every run re-reads the PR's current head and comments when it runs, so the
+    # last run to finish posts a status from the newest state.
     concurrency:
       group: ivv-verdict
       cancel-in-progress: false
