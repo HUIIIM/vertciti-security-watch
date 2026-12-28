@@ -1,12 +1,13 @@
 # Scheduled monitor (SOTA OPS-2 alerting; docs/SLO.md).
 #
-# Daily: gate 2 probes https://vertciti.com/ and writes a run record; the record is
-# appended to the hash-chained run log kept on the `monitor/run-log` branch;
-# `scripts/run-log.py slo` checks the SLOs. A gate FAIL, a missing record or an SLO
-# breach opens (or updates) one open "[monitor-alert]" issue; the next healthy run
-# comments and closes it.
+# Daily: gate 2 probes https://vertciti.com/ and gate 3 measures the touch targets
+# of the routes in qa-gates/touch-target-routes.txt (headless Chrome, sandbox on);
+# each writes a run record. The records are appended to the hash-chained run log
+# kept on the `monitor/run-log` branch; `scripts/run-log.py slo` checks the SLOs for
+# both gates. A gate FAIL, a missing record or an SLO breach opens (or updates) one
+# open "[monitor-alert]" issue; the next healthy run comments and closes it.
 #
-# Least privilege: the probe job, which makes the outbound request, holds only a
+# Least privilege: the probe jobs, which make the outbound requests, hold only a
 # read token and no persisted credentials; only the record job can push (to the
 # monitor/run-log branch, never main) and write issues. No untrusted input: the
 # workflow has no pull_request trigger, and job outputs reach scripts only through env.
@@ -47,9 +48,47 @@ jobs:
           fi
           exit 0   # the verdict travels in the record; the record job alerts on it
 
+  probe-gate3:
+    name: Gate 3 probe (vertciti.com, Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      record: ${{ steps.gate.outputs.record }}
+      exit_code: ${{ steps.gate.outputs.exit_code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the playwright driver (hash-locked)
+        run: python -m pip install --require-hashes -r requirements-gate3.txt
+      - name: Let Chrome use its sandbox
+        # Same as ci.yml: Ubuntu 24.04 blocks the unprivileged user namespaces
+        # Chrome's sandbox needs; gate 3 keeps the sandbox on for non-root runs.
+        run: |
+          f=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -e "$f" ]; then echo 0 | sudo tee "$f"; fi
+      - name: Run gate 3
+        id: gate
+        env:
+          GATE_JSON_OUT: ${{ runner.temp }}/touch-target.json
+          GATE_TRACE_ID: monitor-${{ github.run_id }}-${{ github.run_attempt }}
+          TOUCH_TARGET_CHROME: /usr/bin/google-chrome
+        run: |
+          set +e
+          TOUCH_TARGET_PYTHON="$(command -v python)" bash qa-gates/touch-target-check.sh https://vertciti.com/
+          rc=$?
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          if [ -s "$GATE_JSON_OUT" ]; then
+            echo "record=$(base64 -w0 "$GATE_JSON_OUT")" >> "$GITHUB_OUTPUT"
+          fi
+          exit 0   # the verdict travels in the record; the record job alerts on it
+
   record:
     name: Append run log, check SLOs, alert
-    needs: probe
+    needs: [probe, probe-gate3]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -60,25 +99,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RECORD_B64: ${{ needs.probe.outputs.record }}
       GATE_EXIT: ${{ needs.probe.outputs.exit_code }}
+      RECORD3_B64: ${{ needs.probe-gate3.outputs.record }}
+      GATE3_EXIT: ${{ needs.probe-gate3.outputs.exit_code }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       GATE_TRACE_ID: monitor-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Append the record to the run log
+      - name: Append the records to the run log
         id: log
         run: |
           set -eu
-          rec="$RUNNER_TEMP/record.json"
-          if [ -n "$RECORD_B64" ]; then
-            printf '%s' "$RECORD_B64" | base64 -d > "$rec"
-          else
-            # probe died before writing a record: log an ERROR run so SLO-1 counts it
-            printf '{"reason": "probe produced no run record"}' > "$RUNNER_TEMP/detail.json"
-            python3 -I qa-gates/run_record.py write "$rec" homepage-200 99 \
-              qa-gates/homepage-200-check.sh "$RUNNER_TEMP/detail.json"
-          fi
-          result="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"])' "$rec")"
-          echo "result=$result" >> "$GITHUB_OUTPUT"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git fetch --depth=1 origin monitor/run-log 2>/dev/null; then
@@ -87,9 +117,35 @@ jobs:
           else
             git worktree add --orphan -b monitor/run-log "$RUNNER_TEMP/runlog"
           fi
-          python3 -I scripts/run-log.py append "$RUNNER_TEMP/runlog/runs.jsonl" "$rec"
+          summary=""
+          # gate, script, base64 record (empty when the probe died before writing one)
+          while read -r gate script b64var; do
+            rec="$RUNNER_TEMP/$gate.json"
+            b64="${!b64var}"
+            if [ -n "$b64" ]; then
+              printf '%s' "$b64" | base64 -d > "$rec"
+            else
+              # probe died before writing a record: log an ERROR run so SLO-1 counts it
+              printf '{"reason": "probe produced no run record"}' > "$RUNNER_TEMP/detail.json"
+              python3 -I qa-gates/run_record.py write "$rec" "$gate" 99 "$script" "$RUNNER_TEMP/detail.json"
+            fi
+            result="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"])' "$rec")"
+            python3 -I scripts/run-log.py append "$RUNNER_TEMP/runlog/runs.jsonl" "$rec"
+            summary="$summary $gate=$result"
+          done <<'GATES'
+          homepage-200 qa-gates/homepage-200-check.sh RECORD_B64
+          touch-target qa-gates/touch-target-check.sh RECORD3_B64
+          GATES
+          summary="${summary# }"
+          echo "summary=$summary" >> "$GITHUB_OUTPUT"
+          # healthy only when every gate passed
+          if [ "$summary" = "homepage-200=PASS touch-target=PASS" ]; then
+            echo "result=PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=ALERT" >> "$GITHUB_OUTPUT"
+          fi
           git -C "$RUNNER_TEMP/runlog" add runs.jsonl
-          git -C "$RUNNER_TEMP/runlog" commit -q -m "monitor: homepage-200 $result ($GATE_TRACE_ID)"
+          git -C "$RUNNER_TEMP/runlog" commit -q -m "monitor: $summary ($GATE_TRACE_ID)"
           git -C "$RUNNER_TEMP/runlog" push -q origin monitor/run-log
       - name: Check SLOs
         id: slo
@@ -97,12 +153,13 @@ jobs:
         run: |
           set +e
           python3 -I scripts/run-log.py slo "$RUNNER_TEMP/runlog/runs.jsonl" \
-            --gates homepage-200 | tee "$RUNNER_TEMP/slo.txt"
+            --gates "homepage-200 touch-target" | tee "$RUNNER_TEMP/slo.txt"
           echo "breach=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
       - name: Open, update or close the alert issue
         if: ${{ always() }}
         env:
           RESULT: ${{ steps.log.outputs.result }}
+          SUMMARY: ${{ steps.log.outputs.summary }}
           SLO_BREACH: ${{ steps.slo.outputs.breach }}
         run: |
           set -eu
@@ -111,7 +168,7 @@ jobs:
           body="$RUNNER_TEMP/alert.md"
           {
             echo "Run: $RUN_URL"
-            echo "Trace: \`$GATE_TRACE_ID\` · gate 2 result: \`${RESULT:-none}\` (exit ${GATE_EXIT:-none}) · SLO check exit: \`${SLO_BREACH:-none}\`"
+            echo "Trace: \`$GATE_TRACE_ID\` · results: \`${SUMMARY:-none}\` (gate 2 exit ${GATE_EXIT:-none}, gate 3 exit ${GATE3_EXIT:-none}) · SLO check exit: \`${SLO_BREACH:-none}\`"
             echo
             echo '```'
             cat "$RUNNER_TEMP/slo.txt" 2>/dev/null || echo "(no SLO output)"
@@ -122,7 +179,7 @@ jobs:
           if [ "${RESULT:-}" = "PASS" ] && [ "${SLO_BREACH:-1}" = "0" ]; then
             if [ -n "$open" ]; then
               gh issue comment "$open" --body-file "$body"
-              gh issue close "$open" --comment "Recovered: gate 2 PASS and SLOs met."
+              gh issue close "$open" --comment "Recovered: gates 2 and 3 PASS and SLOs met."
             fi
             exit 0
           fi
